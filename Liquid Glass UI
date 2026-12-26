@@ -1,0 +1,199 @@
+
+// ==UserScript==
+// @name         Liquid Glass UI
+// @namespace    nightfall.narrowone
+// @version      4.0.0
+// @description  Neutral frosted liquid glass UI for Narrow One
+// @match        https://narrow.one/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+
+(() => {
+    'use strict';
+
+    const CSS = `
+    :root {
+        --nf-glass: rgba(255,255,255,.075);
+        --nf-glass-strong: rgba(255,255,255,.13);
+        --nf-border: rgba(255,255,255,.24);
+        --nf-highlight: rgba(255,255,255,.32);
+        --nf-text: #ffffff;
+        --nf-muted: rgba(255,255,255,.68);
+        --nf-shadow: rgba(0,0,0,.22);
+    }
+
+    /* Main panels */
+    .dialog,
+    .itemsTable,
+    .menu-buttons-container,
+    .shopItem,
+    .shop-skin-selection-list,
+    .weaponSelectionDialog,
+    .playersListContainer,
+    .corner-stats-container,
+    .elimination-score-container,
+    .settings-group-header {
+        background: var(--nf-glass) !important;
+        color: var(--nf-text) !important;
+        border: 1px solid var(--nf-border) !important;
+        border-radius: 18px !important;
+        backdrop-filter: blur(22px) saturate(115%) !important;
+        -webkit-backdrop-filter: blur(22px) saturate(115%) !important;
+        box-shadow:
+            inset 0 1px 0 var(--nf-highlight),
+            inset 0 -1px 0 rgba(255,255,255,.06),
+            0 12px 35px var(--nf-shadow) !important;
+    }
+
+    /* Buttons */
+    .dialog-button,
+    .main-menu-button,
+    button.main-menu-corner-profile {
+        background: linear-gradient(
+            145deg,
+            rgba(255,255,255,.19),
+            rgba(255,255,255,.055)
+        ) !important;
+        color: white !important;
+        border: 1px solid rgba(255,255,255,.27) !important;
+        border-radius: 13px !important;
+        backdrop-filter: blur(16px) !important;
+        -webkit-backdrop-filter: blur(16px) !important;
+        box-shadow:
+            inset 0 1px 0 rgba(255,255,255,.3),
+            0 5px 18px rgba(0,0,0,.13) !important;
+        transition: all .22s ease !important;
+    }
+
+    .dialog-button:hover,
+    .main-menu-button:hover {
+        background: linear-gradient(
+            145deg,
+            rgba(255,255,255,.32),
+            rgba(255,255,255,.12)
+        ) !important;
+        border-color: rgba(255,255,255,.48) !important;
+        box-shadow:
+            inset 0 1px 0 rgba(255,255,255,.42),
+            0 0 20px rgba(255,255,255,.12) !important;
+        transform: translateY(-1px);
+    }
+
+    /* Inputs */
+    .dialog-text-input,
+    .dialog-select-input,
+    .join-squad-input {
+        background: rgba(255,255,255,.075) !important;
+        color: white !important;
+        border: 1px solid rgba(255,255,255,.22) !important;
+        border-radius: 11px !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
+        outline: none !important;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.12) !important;
+    }
+
+    .dialog-text-input:focus,
+    .dialog-select-input:focus,
+    .join-squad-input:focus {
+        border-color: rgba(255,255,255,.58) !important;
+        box-shadow: 0 0 0 3px rgba(255,255,255,.09) !important;
+    }
+
+    input::placeholder {
+        color: var(--nf-muted) !important;
+    }
+
+    /* Chat */
+    .chat-container,
+    .chat-log-container {
+        background: rgba(255,255,255,.065) !important;
+        color: white !important;
+        border: 1px solid rgba(255,255,255,.2) !important;
+        border-radius: 15px !important;
+        backdrop-filter: blur(20px) saturate(110%) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(110%) !important;
+        box-shadow:
+            inset 0 1px 0 rgba(255,255,255,.22) !important;
+    }
+
+    /* Health HUD */
+    .health-ui-container {
+        background: rgba(255,255,255,.075) !important;
+        border: 1px solid rgba(255,255,255,.22) !important;
+        border-radius: 13px !important;
+        backdrop-filter: blur(18px) !important;
+        -webkit-backdrop-filter: blur(18px) !important;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.24) !important;
+    }
+
+    /* Scrollbars */
+    * {
+        scrollbar-color: rgba(255,255,255,.38)
+                         rgba(255,255,255,.06);
+        scrollbar-width: thin;
+    }
+
+    /* Checkboxes */
+    .dialog-checkbox-input,
+    input[type="checkbox"] {
+        accent-color: #ffffff !important;
+    }
+
+    /* Selection */
+    ::selection {
+        background: rgba(255,255,255,.28);
+        color: white;
+    }
+
+    /* Smooth panel transitions */
+    .dialog,
+    .shopItem,
+    .itemsTable,
+    .playersListContainer {
+        transition: border-color .2s ease,
+                    box-shadow .2s ease !important;
+    }
+    `;
+
+    function installCSS() {
+        if (!document.documentElement) return;
+
+        let style = document.getElementById('nightfall-liquid-glass');
+
+        if (!style) {
+            style = document.createElement('style');
+            style.id = 'nightfall-liquid-glass';
+            document.documentElement.appendChild(style);
+        }
+
+        if (style.textContent !== CSS) {
+            style.textContent = CSS;
+        }
+    }
+
+    function start() {
+        installCSS();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start);
+    } else {
+        start();
+    }
+
+    const observer = new MutationObserver(installCSS);
+
+    if (document.documentElement) {
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    console.log(
+        '%c NIGHTFALL PURE LIQUID GLASS V4.0 ',
+        'background:#252525;color:white;font-weight:bold;padding:8px'
+    );
+})();
