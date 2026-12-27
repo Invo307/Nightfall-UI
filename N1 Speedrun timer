@@ -1,0 +1,466 @@
+
+// ==UserScript==
+// @name         N1 SPEEDRUN 
+// @namespace    nightfall.n1speedrun
+// @version      1.1.0
+// @description  Liquid Glass speedrun timer for Narrow One
+// @match        https://narrow.one/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(() => {
+    'use strict';
+
+    if (window.__N1_SPEEDRUN__) return;
+    window.__N1_SPEEDRUN__ = true;
+
+    const STORAGE = 'n1_speedrun_records_v1';
+
+    let running = false;
+    let startTime = 0;
+    let elapsed = 0;
+    let raf = null;
+    let lastRun = null;
+
+    let records;
+
+    try {
+        records = JSON.parse(
+            localStorage.getItem(STORAGE) ||
+            '{"best":null,"history":[]}'
+        );
+
+        if (
+            !records ||
+            !Array.isArray(records.history) ||
+            !('best' in records)
+        ) throw new Error('Invalid records');
+    } catch {
+        records = { best: null, history: [] };
+    }
+
+    const formatTime = ms => {
+        const total = Math.max(0, ms);
+        const minutes = Math.floor(total / 60000);
+        const seconds = Math.floor((total % 60000) / 1000);
+        const millis = Math.floor(total % 1000);
+
+        return `${String(minutes).padStart(2, '0')}:` +
+               `${String(seconds).padStart(2, '0')}.` +
+               `${String(millis).padStart(3, '0')}`;
+    };
+
+    const save = () => {
+        localStorage.setItem(STORAGE, JSON.stringify(records));
+    };
+
+    const style = document.createElement('style');
+
+    style.textContent = `
+        #n1-speedrun {
+            position: fixed;
+            top: 100px;
+            right: 25px;
+            width: 265px;
+            z-index: 999999;
+            color: white;
+            font-family: Inter, Arial, sans-serif;
+            background: rgba(17, 22, 35, 0.55);
+            backdrop-filter: blur(24px) saturate(180%);
+            -webkit-backdrop-filter: blur(24px) saturate(180%);
+            border: 1px solid rgba(255,255,255,0.19);
+            border-radius: 17px;
+            box-shadow: 0 12px 45px rgba(0,0,0,0.3);
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #n1-speedrun * {
+            box-sizing: border-box;
+        }
+
+        #n1-speedrun .header {
+            padding: 13px 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255,255,255,.12);
+            cursor: grab;
+        }
+
+        #n1-speedrun .brand {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 2px;
+        }
+
+        #n1-speedrun .version {
+            font-size: 9px;
+            color: #a5b4fc;
+            background: rgba(129,140,248,.16);
+            padding: 4px 7px;
+            border-radius: 20px;
+        }
+
+        #n1-speedrun .timer {
+            font-size: 35px;
+            font-weight: 700;
+            letter-spacing: -1px;
+            text-align: center;
+            padding: 22px 5px 5px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #n1-speedrun .status {
+            text-align: center;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: #94a3b8;
+            padding-bottom: 17px;
+        }
+
+        #n1-speedrun .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            padding: 0 13px 13px;
+        }
+
+        #n1-speedrun .stat {
+            background: rgba(255,255,255,.075);
+            border: 1px solid rgba(255,255,255,.08);
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        #n1-speedrun .stat-label {
+            font-size: 9px;
+            color: #94a3b8;
+            margin-bottom: 5px;
+            letter-spacing: 1px;
+        }
+
+        #n1-speedrun .stat-value {
+            font-size: 14px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #n1-speedrun .buttons {
+            display: flex;
+            gap: 8px;
+            padding: 0 13px 13px;
+        }
+
+        #n1-speedrun button {
+            border: 1px solid rgba(255,255,255,.15);
+            color: white;
+            border-radius: 9px;
+            padding: 10px;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: .15s;
+        }
+
+        #n1-speedrun button:hover {
+            filter: brightness(1.2);
+            transform: translateY(-1px);
+        }
+
+        #n1-speedrun button:active {
+            transform: scale(.97);
+        }
+
+        #n1-speedrun .start {
+            background: rgba(34,197,94,.8);
+            flex: 1;
+        }
+
+        #n1-speedrun .reset {
+            background: rgba(255,255,255,.10);
+            width: 75px;
+        }
+
+        #n1-speedrun .history {
+            border-top: 1px solid rgba(255,255,255,.1);
+            padding: 11px 14px;
+            font-size: 10px;
+            color: #94a3b8;
+        }
+
+        #n1-speedrun .history-title {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            color: white;
+            font-weight: 700;
+        }
+
+        #n1-speedrun .history-list {
+            max-height: 90px;
+            overflow-y: auto;
+        }
+
+        #n1-speedrun .history-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+        }
+
+        #n1-speedrun .close {
+            cursor: pointer;
+            opacity: .65;
+            margin-left: 10px;
+        }
+
+        #n1-speedrun .close:hover {
+            opacity: 1;
+        }
+
+        #n1-speedrun .minimize {
+            cursor: pointer;
+            color: #cbd5e1;
+            margin-left: 10px;
+        }
+
+        #n1-speedrun.minimized .body {
+            display: none;
+        }
+    `;
+
+    document.head.appendChild(style);
+
+    const panel = document.createElement('div');
+    panel.id = 'n1-speedrun';
+
+    panel.innerHTML = `
+        <div class="header" id="n1-drag">
+            <div class="brand">N1 SPEEDRUN</div>
+            <div>
+                <span class="version">GLASS 1.1</span>
+                <span class="minimize" id="n1-min">−</span>
+                <span class="close" id="n1-close">×</span>
+            </div>
+        </div>
+
+        <div class="body">
+            <div class="timer" id="n1-timer">00:00.000</div>
+            <div class="status" id="n1-status">READY TO RUN</div>
+
+            <div class="stats">
+                <div class="stat">
+                    <div class="stat-label">PERSONAL BEST</div>
+                    <div class="stat-value" id="n1-best">--:--.---</div>
+                </div>
+
+                <div class="stat">
+                    <div class="stat-label">LAST RUN</div>
+                    <div class="stat-value" id="n1-last">--:--.---</div>
+                </div>
+            </div>
+
+            <div class="buttons">
+                <button class="start" id="n1-start">START</button>
+                <button class="reset" id="n1-reset">RESET</button>
+            </div>
+
+            <div class="history">
+                <div class="history-title">
+                    <span>RUN HISTORY</span>
+                    <span id="n1-count">0 RUNS</span>
+                </div>
+
+                <div class="history-list" id="n1-history">
+                    No runs yet
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(panel);
+
+    const $ = id => document.getElementById(id);
+
+    const timer = $('n1-timer');
+    const status = $('n1-status');
+    const startButton = $('n1-start');
+
+    function updateDisplay() {
+        timer.textContent = formatTime(elapsed);
+
+        $('n1-best').textContent =
+            records.best === null
+                ? '--:--.---'
+                : formatTime(records.best);
+
+        $('n1-last').textContent =
+            lastRun === null
+                ? '--:--.---'
+                : formatTime(lastRun);
+
+        $('n1-count').textContent =
+            `${records.history.length} RUNS`;
+
+        $('n1-history').textContent = '';
+
+        if (!records.history.length) {
+            $('n1-history').textContent = 'No runs yet';
+            return;
+        }
+
+        records.history.slice(0, 8).forEach((time, i) => {
+            const item = document.createElement('div');
+            item.className = 'history-item';
+
+            const number = document.createElement('span');
+            number.textContent = `#${i + 1}`;
+
+            const value = document.createElement('span');
+            value.textContent = formatTime(time);
+
+            item.append(number, value);
+            $('n1-history').appendChild(item);
+        });
+    }
+
+    function tick() {
+        if (!running) return;
+
+        elapsed = performance.now() - startTime;
+        timer.textContent = formatTime(elapsed);
+
+        raf = requestAnimationFrame(tick);
+    }
+
+    function start() {
+        if (running) return;
+
+        // Every new run starts at zero.
+        elapsed = 0;
+        startTime = performance.now();
+        running = true;
+
+        status.textContent = '● RUNNING';
+        status.style.color = '#4ade80';
+
+        startButton.textContent = 'STOP';
+        startButton.style.background = 'rgba(239,68,68,.8)';
+
+        tick();
+    }
+
+    function stop() {
+        if (!running) return;
+
+        running = false;
+        cancelAnimationFrame(raf);
+
+        elapsed = performance.now() - startTime;
+        lastRun = elapsed;
+
+        records.history.unshift(elapsed);
+        records.history = records.history.slice(0, 50);
+
+        if (records.best === null || elapsed < records.best) {
+            records.best = elapsed;
+            status.textContent = '★ NEW PERSONAL BEST!';
+        } else {
+            status.textContent = 'RUN COMPLETED';
+        }
+
+        status.style.color = '#a5b4fc';
+
+        startButton.textContent = 'START';
+        startButton.style.background = 'rgba(34,197,94,.8)';
+
+        save();
+        updateDisplay();
+    }
+
+    function reset() {
+        running = false;
+        cancelAnimationFrame(raf);
+
+        elapsed = 0;
+
+        status.textContent = 'READY TO RUN';
+        status.style.color = '#94a3b8';
+
+        startButton.textContent = 'START';
+        startButton.style.background = 'rgba(34,197,94,.8)';
+
+        updateDisplay();
+    }
+
+    // Manual buttons ONLY.
+    startButton.addEventListener('click', () => {
+        if (running) {
+            stop();
+        } else {
+            start();
+        }
+    });
+
+    $('n1-reset').addEventListener('click', reset);
+
+    // Minimize
+    $('n1-min').addEventListener('click', e => {
+        e.stopPropagation();
+
+        panel.classList.toggle('minimized');
+
+        $('n1-min').textContent =
+            panel.classList.contains('minimized') ? '+' : '−';
+    });
+
+    // Close
+    $('n1-close').addEventListener('click', () => {
+        running = false;
+        cancelAnimationFrame(raf);
+        panel.remove();
+        style.remove();
+        window.__N1_SPEEDRUN__ = false;
+    });
+
+    // Drag panel
+    const header = $('n1-drag');
+
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    header.addEventListener('pointerdown', e => {
+        if (e.target.closest('.minimize, .close')) return;
+
+        dragging = true;
+
+        const rect = panel.getBoundingClientRect();
+
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+
+        header.setPointerCapture(e.pointerId);
+    });
+
+    header.addEventListener('pointermove', e => {
+        if (!dragging) return;
+
+        panel.style.left = `${e.clientX - offsetX}px`;
+        panel.style.top = `${e.clientY - offsetY}px`;
+        panel.style.right = 'auto';
+    });
+
+    header.addEventListener('pointerup', () => {
+        dragging = false;
+    });
+
+    header.addEventListener('pointercancel', () => {
+        dragging = false;
+    });
+
+    updateDisplay();
+
+    console.log('[N1 SPEEDRUN] Loaded successfully!');
+})();
