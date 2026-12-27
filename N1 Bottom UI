@@ -1,0 +1,99 @@
+
+// ==UserScript==
+// @name         N1 Bottom HUD
+// @namespace    narrowone.bottomhud
+// @version      3.0.0
+// @description  Horizontal bottom-centre health and team flag HUD
+// @match        https://narrow.one/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(() => {
+    'use strict';
+
+    const STYLE_ID = 'n1-bottom-hud-v3';
+    const WRAPPER_ID = 'n1-bottom-hud-wrapper';
+
+    // Remove previous version's positioning.
+    document.getElementById('n1-bottom-hud-v2')?.remove();
+
+    const css = `
+        #${WRAPPER_ID} {
+            position: fixed !important;
+            left: 50% !important;
+            bottom: 20px !important;
+            top: auto !important;
+            right: auto !important;
+            transform: translateX(-50%) !important;
+
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 12px !important;
+
+            width: max-content !important;
+            z-index: 99999 !important;
+            pointer-events: none !important;
+        }
+
+        #${WRAPPER_ID} .health-ui-container,
+        #${WRAPPER_ID} .flag-score-container {
+            position: relative !important;
+            left: auto !important;
+            right: auto !important;
+            top: auto !important;
+            bottom: auto !important;
+            transform: none !important;
+            margin: 0 !important;
+            flex-shrink: 0 !important;
+        }
+
+        #${WRAPPER_ID} .flag-score-container {
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+        }
+    `;
+
+    function install() {
+        if (!document.getElementById(STYLE_ID)) {
+            const style = document.createElement('style');
+            style.id = STYLE_ID;
+            style.textContent = css;
+            document.head.appendChild(style);
+        }
+
+        const health = document.querySelector('.health-ui-container');
+        const flags = document.querySelector('.flag-score-container');
+
+        if (!health || !flags) return;
+
+        let wrapper = document.getElementById(WRAPPER_ID);
+
+        if (!wrapper) {
+            wrapper = document.createElement('div');
+            wrapper.id = WRAPPER_ID;
+            document.body.appendChild(wrapper);
+        }
+
+        if (health.parentElement !== wrapper) {
+            wrapper.appendChild(health);
+        }
+
+        if (flags.parentElement !== wrapper) {
+            wrapper.appendChild(flags);
+        }
+    }
+
+    install();
+
+    const observer = new MutationObserver(install);
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true
+    });
+
+    console.log('[N1 Bottom HUD V3] Loaded');
+})();
