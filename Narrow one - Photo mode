@@ -1,0 +1,146 @@
+// ==UserScript==
+// @name         Narrow One - Photo Mode
+// @namespace    narrow-one-photo-mode
+// @version      4.0
+// @description  Press P to edit and save photos
+// @match        https://narrow.one/*
+// @grant        none
+// @run-at       document-start
+// @noframes
+// ==/UserScript==
+
+(() => {
+  'use strict';
+
+  // Lets the game picture be saved (must run before the game starts)
+  const realGetContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opts) {
+    if (String(type).includes('webgl')) opts = { ...opts, preserveDrawingBuffer: true };
+    return realGetContext.call(this, type, opts);
+  };
+
+  const filters = {
+    Normal: '',
+    Sepia: 'sepia(.8)',
+    'Black and white': 'grayscale(1)',
+    Sunset: 'sepia(.35) saturate(1.6) hue-rotate(-12deg)',
+    Cold: 'saturate(.8) hue-rotate(15deg)',
+  };
+  // id, label, min, max, step, starting value
+  const sliders = [
+    ['light', 'Brightness', 0.5, 1.5, 0.05, 1],
+    ['contrast', 'Contrast', 0.5, 2, 0.05, 1],
+    ['color', 'Colour strength', 0, 2, 0.05, 1],
+    ['hue', 'Colour shift', -180, 180, 5, 0],
+    ['blur', 'Blur', 0, 8, 0.5, 0],
+    ['zoom', 'Zoom', 1, 3, 0.1, 1],
+  ];
+  let canvas, host;
+
+  const $ = (id) => host.shadowRoot.getElementById(id);
+  const look = () =>
+    `${filters[$('filter').value]} brightness(${$('light').value}) contrast(${$('contrast').value}) ` +
+    `saturate(${$('color').value}) hue-rotate(${$('hue').value}deg) blur(${$('blur').value}px)`;
+
+  const hideHud = document.createElement('style');
+
+  const update = () => {
+    hideHud.textContent =
+      'body *{visibility:hidden!important}body canvas,#n1-photo{visibility:visible!important}' +
+      `body canvas{transform:scale(${$('zoom').value})!important}`;
+    $('lens').style.backdropFilter = look();
+    $('lens').style.webkitBackdropFilter = look();
+    $('vig').hidden = !$('vignette').checked;
+    host.shadowRoot.querySelectorAll('.bar').forEach((b) => (b.hidden = !$('movie').checked));
+  };
+
+  function reset() {
+    sliders.forEach(([id, , , , , start]) => ($(id).value = start));
+    $('filter').selectedIndex = 0;
+    $('vignette').checked = $('movie').checked = false;
+    update();
+  }
+
+  function save() {
+    const out = document.createElement('canvas');
+    const w = (out.width = canvas.width), h = (out.height = canvas.height);
+    const c = out.getContext('2d');
+    const z = Number($('zoom').value);
+    c.filter = look();
+    c.drawImage(canvas, (w - w / z) / 2, (h - h / z) / 2, w / z, h / z, 0, 0, w, h);
+    c.filter = 'none';
+    if ($('vignette').checked) {
+      const g = c.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.65);
+      g.addColorStop(0, 'transparent');
+      g.addColorStop(1, 'rgba(0,0,0,.8)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+    }
+    if ($('movie').checked) {
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, w, h * 0.1);
+      c.fillRect(0, h * 0.9, w, h * 0.1);
+    }
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = `narrow-one-${Date.now()}.png`;
+    a.click();
+  }
+
+  function close() {
+    hideHud.remove();
+    host.remove();
+    host = null;
+  }
+
+  function openPhoto() {
+    // The biggest canvas is the game picture
+    canvas = [...document.querySelectorAll('canvas')]
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+    if (!canvas) return;
+    document.exitPointerLock?.();
+
+    host = document.createElement('div');
+    host.id = 'n1-photo';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647';
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        [hidden]{display:none}
+        #lens,#vig{position:absolute;inset:0}
+        #vig{background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8))}
+        .bar{position:absolute;left:0;right:0;height:10%;background:#000}
+        .panel{position:absolute;right:20px;top:12%;width:220px;max-height:70%;overflow:auto;padding:16px;
+          background:rgba(10,7,5,.9);color:#eee;font:15px Georgia,serif;border-left:4px solid #a3120f}
+        label{display:block;margin:8px 0} select,input[type=range]{width:100%}
+      </style>
+      <div id="lens"></div><div id="vig"></div>
+      <div class="bar" style="top:0"></div><div class="bar" style="bottom:0"></div>
+      <div class="panel">
+        <b>Photo mode</b>
+        <label>Filter <select id="filter">${Object.keys(filters).map((n) => `<option>${n}</option>`).join('')}</select></label>
+        ${sliders.map(([id, name, min, max, step, start]) =>
+          `<label>${name} <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${start}"></label>`).join('')}
+        <label><input id="vignette" type="checkbox"> Dark edges</label>
+        <label><input id="movie" type="checkbox"> Movie bars</label>
+        <button id="save">Save photo</button> <button id="reset">Reset</button> <button id="exit">Exit</button>
+      </div>`;
+    root.addEventListener('input', update);
+    $('save').onclick = save;
+    $('reset').onclick = reset;
+    $('exit').onclick = close;
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel'].forEach((t) =>
+      host.addEventListener(t, (e) => e.stopPropagation()));
+    document.head.appendChild(hideHud);
+    document.body.appendChild(host);
+    update();
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.matches?.('input[type=text],textarea')) return;
+    if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+      host ? close() : openPhoto();
+    } else if (!host) return;
+    e.stopImmediatePropagation();
+  }, true);
+})();
